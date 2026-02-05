@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chicken Chomper!</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            overflow: hidden;
+            background: #87CEEB;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            user-select: none;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            pointer-events: none;
+        }
+
+        #score-board {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 15px 25px;
+            color: #fff;
+            font-size: 22px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+
+        #menu-screen, #game-over-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.6);
+            pointer-events: all;
+            z-index: 10;
+        }
+
+        #game-over-screen {
+            display: none;
+        }
+
+        .menu-title {
+            font-size: 64px;
+            color: #FFD700;
+            text-shadow: 3px 3px 6px rgba(0,0,0,0.7);
+            margin-bottom: 10px;
+        }
+
+        .menu-subtitle {
+            font-size: 22px;
+            color: #fff;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            margin-bottom: 40px;
+        }
+
+        .btn {
+            padding: 15px 50px;
+            font-size: 24px;
+            font-weight: bold;
+            border: none;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: transform 0.1s, box-shadow 0.1s;
+            pointer-events: all;
+            margin: 8px;
+        }
+
+        .btn:hover {
+            transform: scale(1.05);
+        }
+
+        .btn:active {
+            transform: scale(0.97);
+        }
+
+        .btn-play {
+            background: linear-gradient(180deg, #FF6B35, #D4421A);
+            color: #fff;
+            box-shadow: 0 4px 15px rgba(212, 66, 26, 0.5);
+        }
+
+        .btn-restart {
+            background: linear-gradient(180deg, #4CAF50, #388E3C);
+            color: #fff;
+            box-shadow: 0 4px 15px rgba(76, 175, 80, 0.5);
+        }
+
+        .game-over-title {
+            font-size: 56px;
+            color: #FF4444;
+            text-shadow: 3px 3px 6px rgba(0,0,0,0.7);
+            margin-bottom: 10px;
+        }
+
+        .final-score {
+            font-size: 32px;
+            color: #FFD700;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            margin-bottom: 10px;
+        }
+
+        .high-score {
+            font-size: 20px;
+            color: #ddd;
+            margin-bottom: 30px;
+        }
+
+        .instructions {
+            font-size: 16px;
+            color: #ccc;
+            margin-top: 15px;
+            text-align: center;
+            line-height: 1.6;
+        }
+    </style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="ui-overlay">
+    <div id="score-board">
+        <span id="score-display">Score: 0</span>
+        <span id="level-display">Level: 1</span>
+        <span id="lives-display">Lives: 3</span>
+    </div>
+</div>
+
+<div id="menu-screen">
+    <div class="menu-title">Chicken Chomper!</div>
+    <div class="menu-subtitle">Eat as many chickens as you can!</div>
+    <button class="btn btn-play" id="start-btn">Play</button>
+    <div class="instructions">
+        Arrow keys or WASD to move<br>
+        Eat chicken legs to score points<br>
+        Avoid the bones and hot peppers!
+    </div>
+</div>
+
+<div id="game-over-screen">
+    <div class="game-over-title">Game Over!</div>
+    <div class="final-score" id="final-score">Score: 0</div>
+    <div class="high-score" id="high-score">High Score: 0</div>
+    <button class="btn btn-restart" id="restart-btn">Play Again</button>
+</div>
+
+<script>
+// ── Canvas Setup ──
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+function resizeCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+// ── Game State ──
+let gameRunning = false;
+let score = 0;
+let lives = 3;
+let level = 1;
+let highScore = parseInt(localStorage.getItem('chickenChomperHigh') || '0');
+let animFrame = 0;
+let spawnTimer = 0;
+let difficultyTimer = 0;
+
+// ── UI Elements ──
+const scoreDisplay = document.getElementById('score-display');
+const levelDisplay = document.getElementById('level-display');
+const livesDisplay = document.getElementById('lives-display');
+const menuScreen = document.getElementById('menu-screen');
+const gameOverScreen = document.getElementById('game-over-screen');
+const finalScoreEl = document.getElementById('final-score');
+const highScoreEl = document.getElementById('high-score');
+
+document.getElementById('start-btn').addEventListener('click', startGame);
+document.getElementById('restart-btn').addEventListener('click', startGame);
+
+// ── Input ──
+const keys = {};
+window.addEventListener('keydown', e => { keys[e.key] = true; });
+window.addEventListener('keyup', e => { keys[e.key] = false; });
+
+// ── Player ──
+const player = {
+    x: 0, y: 0, w: 60, h: 60,
+    speed: 5, mouthOpen: 0, mouthDir: 1, facing: 1
+};
+
+// ── Items ──
+let items = [];
+const ITEM_TYPES = {
+    CHICKEN: { score: 10, color: '#D4881A', dangerous: false },
+    DRUMSTICK: { score: 25, color: '#C4721A', dangerous: false },
+    GOLDEN: { score: 100, color: '#FFD700', dangerous: false },
+    BONE: { score: -1, color: '#E0E0E0', dangerous: true },
+    PEPPER: { score: -1, color: '#FF2200', dangerous: true }
+};
+
+// ── Particles ──
+let particles = [];
+
+function createParticles(x, y, color, count) {
+    for (let i = 0; i < count; i++) {
+        particles.push({
+            x, y,
+            vx: (Math.random() - 0.5) * 6,
+            vy: (Math.random() - 0.5) * 6,
+            life: 1,
+            color,
+            size: Math.random() * 5 + 2
+        });
+    }
+}
+
+// ── Floating Text ──
+let floatingTexts = [];
+
+function createFloatingText(x, y, text, color) {
+    floatingTexts.push({ x, y, text, color, life: 1 });
+}
+
+// ── Spawn Items ──
+function spawnItem() {
+    const rand = Math.random();
+    let type;
+    if (rand < 0.35) type = 'CHICKEN';
+    else if (rand < 0.60) type = 'DRUMSTICK';
+    else if (rand < 0.65) type = 'GOLDEN';
+    else if (rand < 0.82) type = 'BONE';
+    else type = 'PEPPER';
+
+    const side = Math.floor(Math.random() * 4);
+    let x, y, vx, vy;
+    const speed = 1 + level * 0.3 + Math.random() * 1.5;
+
+    switch (side) {
+        case 0: x = Math.random() * canvas.width; y = -40; vx = (Math.random() - 0.5) * 2; vy = speed; break;
+        case 1: x = Math.random() * canvas.width; y = canvas.height + 40; vx = (Math.random() - 0.5) * 2; vy = -speed; break;
+        case 2: x = -40; y = Math.random() * canvas.height; vx = speed; vy = (Math.random() - 0.5) * 2; break;
+        case 3: x = canvas.width + 40; y = Math.random() * canvas.height; vx = -speed; vy = (Math.random() - 0.5) * 2; break;
+    }
+
+    items.push({ x, y, vx, vy, type, w: 36, h: 36, angle: 0 });
+}
+
+// ── Drawing Functions ──
+
+function drawPlayer() {
+    const p = player;
+    const cx = p.x + p.w / 2;
+    const cy = p.y + p.h / 2;
+    const r = p.w / 2;
+
+    // Body
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    // Mouth animation
+    const mouthAngle = p.mouthOpen * 0.4;
+
+    // Main body (pac-man style circle with mouth)
+    ctx.fillStyle = '#FFE066';
+    ctx.beginPath();
+    if (p.facing >= 0) {
+        ctx.arc(0, 0, r, mouthAngle, Math.PI * 2 - mouthAngle);
+    } else {
+        ctx.arc(0, 0, r, Math.PI + mouthAngle, Math.PI * 3 - mouthAngle);
+    }
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Outline
+    ctx.strokeStyle = '#D4A017';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Eye
+    const eyeX = p.facing >= 0 ? 8 : -8;
+    ctx.fillStyle = '#333';
+    ctx.beginPath();
+    ctx.arc(eyeX, -12, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eye highlight
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(eyeX + 1.5, -13.5, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+}
+
+function drawChickenLeg(x, y, w, h, color) {
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+
+    // Meat part
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 4, w / 2.2, h / 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#8B6914';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Bone sticking out
+    ctx.fillStyle = '#F5F0E0';
+    ctx.beginPath();
+    ctx.roundRect(cx - 3, cy + h / 4, 6, h / 3, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#ccc';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Shine
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.beginPath();
+    ctx.ellipse(cx - 4, cy - 8, 5, 3, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+function drawBone(x, y, w, h) {
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+
+    ctx.fillStyle = '#E8E0D0';
+    ctx.strokeStyle = '#AAA';
+    ctx.lineWidth = 1.5;
+
+    // Shaft
+    ctx.beginPath();
+    ctx.roundRect(cx - 3, cy - h / 3, 6, h / 1.5, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Top knobs
+    ctx.beginPath();
+    ctx.arc(cx - 5, cy - h / 3, 5, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx + 5, cy - h / 3, 5, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+
+    // Bottom knobs
+    ctx.beginPath();
+    ctx.arc(cx - 5, cy + h / 3, 5, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx + 5, cy + h / 3, 5, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+}
+
+function drawPepper(x, y, w, h) {
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+
+    // Body
+    ctx.fillStyle = '#FF2200';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + h / 2);
+    ctx.quadraticCurveTo(cx - w / 2, cy, cx - w / 4, cy - h / 3);
+    ctx.quadraticCurveTo(cx, cy - h / 2, cx + w / 4, cy - h / 3);
+    ctx.quadraticCurveTo(cx + w / 2, cy, cx, cy + h / 2);
+    ctx.fill();
+
+    // Stem
+    ctx.fillStyle = '#2E7D32';
+    ctx.beginPath();
+    ctx.roundRect(cx - 3, cy - h / 2 - 6, 6, 10, 2);
+    ctx.fill();
+
+    // Shine
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(cx - 4, cy - 4, 3, 7, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+function drawGoldenChicken(x, y, w, h) {
+    // Glow
+    ctx.shadowColor = '#FFD700';
+    ctx.shadowBlur = 15;
+    drawChickenLeg(x, y, w, h, '#FFD700');
+    ctx.shadowBlur = 0;
+
+    // Sparkles
+    const t = Date.now() / 200;
+    ctx.fillStyle = '#FFF';
+    for (let i = 0; i < 3; i++) {
+        const sx = x + w / 2 + Math.cos(t + i * 2.1) * 18;
+        const sy = y + h / 2 + Math.sin(t + i * 2.1) * 18;
+        const size = 2 + Math.sin(t * 2 + i) * 1;
+        ctx.beginPath();
+        ctx.arc(sx, sy, size, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+function drawItem(item) {
+    ctx.save();
+    ctx.translate(item.x + item.w / 2, item.y + item.h / 2);
+    ctx.rotate(item.angle);
+    ctx.translate(-(item.x + item.w / 2), -(item.y + item.h / 2));
+
+    switch (item.type) {
+        case 'CHICKEN':
+            drawChickenLeg(item.x, item.y, item.w, item.h, ITEM_TYPES.CHICKEN.color);
+            break;
+        case 'DRUMSTICK':
+            drawChickenLeg(item.x, item.y, item.w, item.h, ITEM_TYPES.DRUMSTICK.color);
+            break;
+        case 'GOLDEN':
+            drawGoldenChicken(item.x, item.y, item.w, item.h);
+            break;
+        case 'BONE':
+            drawBone(item.x, item.y, item.w, item.h);
+            break;
+        case 'PEPPER':
+            drawPepper(item.x, item.y, item.w, item.h);
+            break;
+    }
+
+    ctx.restore();
+}
+
+function drawBackground() {
+    // Sky gradient
+    const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    grad.addColorStop(0, '#87CEEB');
+    grad.addColorStop(0.6, '#B0E0B0');
+    grad.addColorStop(1, '#7CCD7C');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Grass
+    ctx.fillStyle = '#5DAE5D';
+    ctx.fillRect(0, canvas.height * 0.6, canvas.width, canvas.height * 0.4);
+
+    // Grass texture lines
+    ctx.strokeStyle = '#4E9E4E';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < canvas.width; i += 20) {
+        const h = canvas.height * 0.6 + Math.sin(i * 0.1 + animFrame * 0.02) * 5;
+        ctx.beginPath();
+        ctx.moveTo(i, h);
+        ctx.lineTo(i + 5, h - 10);
+        ctx.stroke();
+    }
+}
+
+function drawParticles() {
+    particles.forEach(p => {
+        ctx.globalAlpha = p.life;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+        ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+}
+
+function drawFloatingTexts() {
+    floatingTexts.forEach(ft => {
+        ctx.globalAlpha = ft.life;
+        ctx.fillStyle = ft.color;
+        ctx.font = `bold ${20 + (1 - ft.life) * 10}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText(ft.text, ft.x, ft.y);
+    });
+    ctx.globalAlpha = 1;
+}
+
+// ── Game Logic ──
+
+function startGame() {
+    score = 0;
+    lives = 3;
+    level = 1;
+    items = [];
+    particles = [];
+    floatingTexts = [];
+    spawnTimer = 0;
+    difficultyTimer = 0;
+    player.x = canvas.width / 2 - player.w / 2;
+    player.y = canvas.height / 2 - player.h / 2;
+    player.facing = 1;
+
+    menuScreen.style.display = 'none';
+    gameOverScreen.style.display = 'none';
+    gameRunning = true;
+    updateUI();
+}
+
+function endGame() {
+    gameRunning = false;
+    if (score > highScore) {
+        highScore = score;
+        localStorage.setItem('chickenChomperHigh', highScore.toString());
+    }
+    finalScoreEl.textContent = `Score: ${score}`;
+    highScoreEl.textContent = `High Score: ${highScore}`;
+    gameOverScreen.style.display = 'flex';
+}
+
+function updateUI() {
+    scoreDisplay.textContent = `Score: ${score}`;
+    levelDisplay.textContent = `Level: ${level}`;
+    livesDisplay.textContent = `Lives: ${'❤'.repeat(lives)}`;
+}
+
+function collides(a, b) {
+    return a.x < b.x + b.w &&
+           a.x + a.w > b.x &&
+           a.y < b.y + b.h &&
+           a.y + a.h > b.y;
+}
+
+function update() {
+    if (!gameRunning) return;
+
+    animFrame++;
+
+    // Player movement
+    let dx = 0, dy = 0;
+    if (keys['ArrowLeft'] || keys['a'] || keys['A']) dx -= 1;
+    if (keys['ArrowRight'] || keys['d'] || keys['D']) dx += 1;
+    if (keys['ArrowUp'] || keys['w'] || keys['W']) dy -= 1;
+    if (keys['ArrowDown'] || keys['s'] || keys['S']) dy += 1;
+
+    if (dx !== 0 || dy !== 0) {
+        const len = Math.sqrt(dx * dx + dy * dy);
+        dx /= len;
+        dy /= len;
+        player.x += dx * player.speed;
+        player.y += dy * player.speed;
+        if (dx !== 0) player.facing = dx > 0 ? 1 : -1;
+    }
+
+    // Clamp player in bounds
+    player.x = Math.max(0, Math.min(canvas.width - player.w, player.x));
+    player.y = Math.max(50, Math.min(canvas.height - player.h, player.y));
+
+    // Mouth animation
+    player.mouthOpen += player.mouthDir * 0.08;
+    if (player.mouthOpen > 1) player.mouthDir = -1;
+    if (player.mouthOpen < 0) player.mouthDir = 1;
+
+    // Spawn items
+    spawnTimer++;
+    const spawnRate = Math.max(20, 60 - level * 4);
+    if (spawnTimer >= spawnRate) {
+        spawnItem();
+        spawnTimer = 0;
+    }
+
+    // Difficulty ramp
+    difficultyTimer++;
+    if (difficultyTimer >= 600) {
+        level++;
+        difficultyTimer = 0;
+        updateUI();
+        createFloatingText(canvas.width / 2, canvas.height / 2, `Level ${level}!`, '#FFD700');
+    }
+
+    // Update items
+    items.forEach(item => {
+        item.x += item.vx;
+        item.y += item.vy;
+        item.angle += 0.02;
+    });
+
+    // Remove off-screen items
+    items = items.filter(item =>
+        item.x > -80 && item.x < canvas.width + 80 &&
+        item.y > -80 && item.y < canvas.height + 80
+    );
+
+    // Check collisions
+    for (let i = items.length - 1; i >= 0; i--) {
+        const item = items[i];
+        if (collides(player, item)) {
+            const info = ITEM_TYPES[item.type];
+
+            if (info.dangerous) {
+                lives--;
+                createParticles(item.x + item.w / 2, item.y + item.h / 2, '#FF4444', 12);
+                createFloatingText(item.x, item.y, 'Ouch!', '#FF4444');
+                updateUI();
+                if (lives <= 0) {
+                    endGame();
+                    return;
+                }
+            } else {
+                score += info.score;
+                const color = item.type === 'GOLDEN' ? '#FFD700' : '#44FF44';
+                createParticles(item.x + item.w / 2, item.y + item.h / 2, color, 10);
+                createFloatingText(item.x, item.y, `+${info.score}`, color);
+                updateUI();
+            }
+
+            items.splice(i, 1);
+        }
+    }
+
+    // Update particles
+    particles.forEach(p => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life -= 0.02;
+    });
+    particles = particles.filter(p => p.life > 0);
+
+    // Update floating texts
+    floatingTexts.forEach(ft => {
+        ft.y -= 1.2;
+        ft.life -= 0.015;
+    });
+    floatingTexts = floatingTexts.filter(ft => ft.life > 0);
+}
+
+function draw() {
+    drawBackground();
+
+    if (gameRunning) {
+        items.forEach(drawItem);
+        drawPlayer();
+        drawParticles();
+        drawFloatingTexts();
+    }
+}
+
+function gameLoop() {
+    update();
+    draw();
+    requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+
+</body>
+</html>
